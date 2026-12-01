@@ -132,7 +132,9 @@
 <script>
 const OWNER = "MathildePanierDelivery";
 const REPO  = "jira-export";
-const API   = `https://api.github.com/repos/${OWNER}/${REPO}/contents`;
+// Les exports quotidiens sont archivés en "releases" (tag export-AAAA-MM-JJ),
+// plus dans l'arborescence du dépôt.
+const RELEASES_API = `https://api.github.com/repos/${OWNER}/${REPO}/releases?per_page=100`;
 
 let latestFileUrl = null;
 let latestFileName = null;
@@ -141,22 +143,26 @@ async function findLatestXlsx() {
   const badge = document.getElementById("xlsx-badge");
   const desc  = document.getElementById("xlsx-desc");
   try {
-    const resp = await fetch(API, {
+    const resp = await fetch(RELEASES_API, {
       headers: { Accept: "application/vnd.github+json" }
     });
     if (!resp.ok) throw new Error("API GitHub inaccessible");
-    const files = await resp.json();
+    const releases = await resp.json();
 
-    const exports = files
-      .filter(f => f.name.startsWith("jira_export_") && f.name.endsWith(".xlsx"))
-      .sort((a, b) => b.name.localeCompare(a.name));
+    // Releases d'export avec un asset .xlsx, triées par tag décroissant (= date)
+    const exports = releases
+      .filter(r => r.tag_name && r.tag_name.startsWith("export-")
+                   && (r.assets || []).some(a => a.name.endsWith(".xlsx")))
+      .sort((a, b) => b.tag_name.localeCompare(a.tag_name));
 
-    if (!exports.length) throw new Error("Aucun fichier trouvé");
+    if (!exports.length) throw new Error("Aucun export trouvé");
 
-    latestFileName = exports[0].name;
-    latestFileUrl  = exports[0].download_url;
+    const rel   = exports[0];
+    const asset = rel.assets.find(a => a.name.endsWith(".xlsx"));
+    latestFileName = asset.name;
+    latestFileUrl  = asset.browser_download_url;
 
-    const dateStr = latestFileName.replace("jira_export_", "").replace(".xlsx", "");
+    const dateStr = rel.tag_name.replace("export-", "");
     desc.textContent  = `Dernier export : ${dateStr}`;
     badge.textContent = "⬇ Télécharger";
     badge.className   = "tool-badge ready";
