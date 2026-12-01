@@ -145,6 +145,31 @@ jobs:
       - name: Horodatage de mise à jour
         run: python -c "from horodatage import ecrire_fichier_maj; ecrire_fichier_maj()"
 
+      # ── Archiver l'export du jour en RELEASE (hors arborescence du dépôt) ──
+      # Une release par jour, taguée export-AAAA-MM-JJ. Les runs d'un même jour
+      # mettent à jour la même release (--clobber). Le dépôt ne porte plus les .xlsx.
+      - name: Archiver l'export en release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          FILE=$(ls -1 jira_export_*.xlsx 2>/dev/null | sort | tail -1)
+          if [ -z "$FILE" ]; then
+            echo "ℹ️ Aucun export généré ce run (bascule en cours ?) — rien à archiver."
+            exit 0
+          fi
+          DATESTR=$(echo "$FILE" | sed -E 's/jira_export_(.*)\.xlsx/\1/')
+          TAG="export-$DATESTR"
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" "$FILE" --clobber
+            echo "✅ Export mis à jour dans la release $TAG"
+          else
+            gh release create "$TAG" "$FILE" \
+              --title "Export du $DATESTR" \
+              --notes "Export quotidien Jira — généré automatiquement." \
+              --latest
+            echo "✅ Release $TAG créée"
+          fi
+
       # ── Nettoyer les fichiers sensibles AVANT publication ──
       - name: Supprimer les fichiers sensibles
         if: always()
@@ -184,7 +209,9 @@ jobs:
           git add derniere_bascule.txt 2>/dev/null || true
           # Les archives mensuelles (exports figés, nommés AAAA-MM_Mois.xlsx).
           git add archives_mensuelles/*.xlsx 2>/dev/null || true
-          git add jira_export_*.xlsx 2>/dev/null || true
+          # Les exports quotidiens ne sont plus versionnés : ils partent en releases.
+          # Nettoyage unique des ~180 fichiers encore suivis (inoffensif ensuite).
+          git rm --cached --ignore-unmatch 'jira_export_*.xlsx' >/dev/null 2>&1 || true
 
           echo "── Fichiers en attente de commit ──"
           git status --short
